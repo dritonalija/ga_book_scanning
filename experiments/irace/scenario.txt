@@ -1,0 +1,10 @@
+parameterFile = "experiments/irace/parameters.txt"
+targetRunner = "python experiments/irace/target_runner.py"
+trainInstancesFile = "experiments/irace/instances.txt"
+testInstancesFile = "experiments/irace/instances-test.txt"
+seed = 54
+sampleInstances = 1
+testNbElites = 5
+parallel = 6
+maxExperiments = 5000
+logFile = "experiments/irace/irace_output/irace.Rdata"

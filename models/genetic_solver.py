@@ -1,6 +1,6 @@
 import random
 import time
-from typing import Sequence, Tuple
+from typing import Dict, Sequence, Tuple
 
 from models.instance_data import InstanceData
 from models.selection_strategies import SelectionStrategies
@@ -40,26 +40,57 @@ class GeneticSolver:
         local_refine_steps=4,
         elite_refine_interval=5,
         elite_refine_count=2,
+        initial_mutation_ratio=0.45,
+        mutation_screen_attempts=0,
+        mutation_exact_checks=2,
+        local_screen_attempts=0,
+        local_exact_checks=4,
+        operator_weights: Dict[str, float] = None,
+        selection_weights: Dict[str, float] = None,
+        verbose=True,
     ):
         self.initial_solution = initial_solution
         self.instance = instance
-        self.population_size = population_size
-        self.generations = generations
+        self.population_size = max(2, int(population_size))
+        self.generations = max(1, int(generations))
         self.population = []
         self.seed_solutions = self._prepare_seed_solutions(seed_solutions)
-        self.mutation_prob = mutation_prob
-        self.crossover_rate = crossover_rate
-        self.immigrant_frac = immigrant_frac
-        self.mutation_steps = mutation_steps
+        self.mutation_prob = self._clamp_probability(mutation_prob)
+        self.crossover_rate = self._clamp_probability(crossover_rate)
+        self.immigrant_frac = self._clamp_probability(immigrant_frac)
+        self.mutation_steps = max(1, int(mutation_steps))
         self.time_limit_sec = time_limit_sec
-        self.steady_state_ratio = steady_state_ratio
-        self.mutation_accept_worse_prob = mutation_accept_worse_prob
-        self.steady_state_offspring_factor = steady_state_offspring_factor
-        self.local_refine_steps = local_refine_steps
-        self.elite_refine_interval = elite_refine_interval
-        self.elite_refine_count = elite_refine_count
-        self.steady_gen_start = int(self.generations * (1 - steady_state_ratio))
-        self.steady_time_start = self.time_limit_sec * (1 - steady_state_ratio)
+        self.steady_state_ratio = self._clamp_probability(steady_state_ratio)
+        self.mutation_accept_worse_prob = self._clamp_probability(
+            mutation_accept_worse_prob
+        )
+        self.steady_state_offspring_factor = max(0.05, steady_state_offspring_factor)
+        self.local_refine_steps = max(0, int(local_refine_steps))
+        self.elite_refine_interval = max(0, int(elite_refine_interval))
+        self.elite_refine_count = max(0, int(elite_refine_count))
+        self.initial_mutation_ratio = self._clamp_probability(initial_mutation_ratio)
+        self.mutation_screen_attempts = max(0, int(mutation_screen_attempts))
+        self.mutation_exact_checks = max(1, int(mutation_exact_checks))
+        self.local_screen_attempts = max(0, int(local_screen_attempts))
+        self.local_exact_checks = max(1, int(local_exact_checks))
+        self.operator_weights = self._build_operator_weights(operator_weights)
+        self.selection_weights = selection_weights
+        self.verbose = verbose
+        self.steady_gen_start = int(self.generations * (1 - self.steady_state_ratio))
+        self.steady_time_start = self.time_limit_sec * (1 - self.steady_state_ratio)
+        self.operator_stats = self._new_operator_stats()
+        self.crossover_stats = {
+            "attempts": 0,
+            "applied": 0,
+            "skipped": 0,
+            "children_built": 0,
+            "parent_fallbacks": 0,
+        }
+        self.convergence = []
+        self.generations_completed = 0
+        self.elapsed_sec = 0.0
+        self.stop_reason = "generation_limit"
+        self.best_fitness = initial_solution.fitness_score
 
     def solve(self):
         population = self.initialize_population(self.initial_solution)
@@ -73,12 +104,13 @@ class GeneticSolver:
         for generation in range(self.generations):
             elapsed = time.time() - start_time
             if elapsed >= self.time_limit_sec:
-                print(f"Stopping at gen {generation} due to time limit ({elapsed:.1f}s)")
+                self.stop_reason = "time_limit"
+                if self.verbose:
+                    print(f"Stopping at gen {generation} due to time limit ({elapsed:.1f}s)")
                 break
 
             population = sorted(population, key=lambda x: x.fitness_score, reverse=True)
             best_solution = population[0]
-            print(f"Gen {generation}: Best fitness = {best_solution.fitness_score}")
 
             if (
                 self.local_refine_steps > 0
@@ -90,6 +122,22 @@ class GeneticSolver:
                 best_solution = max(population, key=lambda x: x.fitness_score)
                 if best_solution.fitness_score > population[0].fitness_score:
                     population = sorted(population, key=lambda x: x.fitness_score, reverse=True)
+                    best_solution = population[0]
+
+            use_steady = (
+                generation >= self.steady_gen_start
+                or elapsed >= self.steady_time_start
+            )
+            improved = best_fitness is None or best_solution.fitness_score > best_fitness
+            self._record_generation(
+                generation,
+                elapsed,
+                population,
+                "steady" if use_steady else "generative",
+                improved,
+            )
+            if self.verbose:
+                print(f"Gen {generation}: Best fitness = {best_solution.fitness_score}")
 
             if best_fitness is None or best_solution.fitness_score > best_fitness:
                 best_fitness = best_solution.fitness_score
@@ -100,10 +148,6 @@ class GeneticSolver:
                 if plateau_counter > 5:
                     self.immigrant_frac = min(0.35, self.immigrant_frac * 1.5)
 
-            use_steady = (
-                generation >= self.steady_gen_start
-                or elapsed >= self.steady_time_start
-            )
             if use_steady:
                 new_population = self.create_offspring_steady_state(population, deadline)
             else:
@@ -125,8 +169,12 @@ class GeneticSolver:
                 key=lambda x: x.fitness_score,
                 reverse=True,
             )[:self.population_size]
+            self.generations_completed = generation + 1
 
-        return max(population, key=lambda x: x.fitness_score)
+        self.elapsed_sec = time.time() - start_time
+        result = max(population, key=lambda x: x.fitness_score)
+        self.best_fitness = result.fitness_score
+        return result
 
     def create_offspring_generative(self, population, deadline=None):
         new_population = [population[0].shallow_copy()]
@@ -163,7 +211,8 @@ class GeneticSolver:
 
         return new_population
 
-    def initialize_population(self, initial_solution, tweak_ratio: float = 0.45):
+    def initialize_population(self, initial_solution, tweak_ratio: float = None):
+        tweak_ratio = self.initial_mutation_ratio if tweak_ratio is None else tweak_ratio
         seeds = self._prepare_seed_solutions([initial_solution] + self.seed_solutions)
         population = []
         seen = set()
@@ -214,15 +263,18 @@ class GeneticSolver:
         return immigrants
 
     def _select_parents(self, population):
-        selection_method = SelectionStrategies.choose_selection_method()
+        selection_method = SelectionStrategies.choose_selection_method(self.selection_weights)
         parent1 = selection_method(population)
         parent2 = selection_method(population)
         return parent1, parent2
 
     def _make_children(self, parent1, parent2, deadline=None):
+        self.crossover_stats["attempts"] += 1
         if random.random() < self.crossover_rate:
+            self.crossover_stats["applied"] += 1
             offspring1, offspring2 = self.crossover(parent1, parent2)
         else:
+            self.crossover_stats["skipped"] += 1
             offspring1 = parent1.shallow_copy()
             offspring2 = parent2.shallow_copy()
 
@@ -247,32 +299,37 @@ class GeneticSolver:
         best = current.shallow_copy()
 
         for _ in range(max(1, iterations)):
-            candidate = self._best_screened_neighbor(current)
+            candidate, operator_label = self._best_screened_neighbor(current)
             if candidate is None:
                 continue
 
             if candidate.fitness_score > best.fitness_score:
                 best = candidate.shallow_copy()
+                if operator_label is not None:
+                    self.operator_stats[operator_label]["best_updates"] += 1
 
             if (
                 candidate.fitness_score >= current.fitness_score
                 or random.random() < self.mutation_accept_worse_prob
             ):
                 current = candidate
+                if operator_label is not None:
+                    self.operator_stats[operator_label]["accepted"] += 1
 
         if best.fitness_score >= solution.fitness_score:
             return best
         return current
 
     def _best_screened_neighbor(self, solution, attempts=None, exact_checks=2):
-        attempts = attempts or max(8, self.mutation_steps * 2)
+        attempts = attempts or self.mutation_screen_attempts or max(8, self.mutation_steps * 2)
+        exact_checks = max(1, exact_checks or self.mutation_exact_checks)
         base_order = solution.ordered_libraries()
         base_proxy = self._screen_score(base_order)
         scored_orders = []
         seen = set()
 
         for _ in range(attempts):
-            order = self._candidate_order(solution)
+            operator_label, order = self._candidate_order(solution)
             if order is None:
                 continue
             key = tuple(order[: min(len(order), 80)])
@@ -286,22 +343,28 @@ class GeneticSolver:
                 or len(scored_orders) < exact_checks
                 or random.random() < 0.08
             ):
-                scored_orders.append((proxy_score, order))
+                self.operator_stats[operator_label]["screened"] += 1
+                scored_orders.append((proxy_score, operator_label, order))
 
         if not scored_orders:
-            return None
+            return None, None
 
         scored_orders.sort(key=lambda item: item[0], reverse=True)
         best_candidate = None
-        for _proxy_score, order in scored_orders[:exact_checks]:
+        best_label = None
+        for _proxy_score, operator_label, order in scored_orders[:exact_checks]:
+            self.operator_stats[operator_label]["exact"] += 1
             candidate = Solution.from_order(order, self.instance)
+            if candidate.fitness_score > solution.fitness_score:
+                self.operator_stats[operator_label]["improved"] += 1
             if (
                 best_candidate is None
                 or candidate.fitness_score > best_candidate.fitness_score
             ):
                 best_candidate = candidate
+                best_label = operator_label
 
-        return best_candidate
+        return best_candidate, best_label
 
     def _refine_elites(self, population, deadline):
         refined = sorted(population, key=lambda x: x.fitness_score, reverse=True)
@@ -314,10 +377,10 @@ class GeneticSolver:
             for _ in range(max(1, self.local_refine_steps)):
                 if time.time() >= deadline:
                     break
-                candidate = self._best_screened_neighbor(
+                candidate, _operator_label = self._best_screened_neighbor(
                     current,
-                    attempts=max(12, self.mutation_steps * 5),
-                    exact_checks=4,
+                    attempts=self.local_screen_attempts or max(12, self.mutation_steps * 5),
+                    exact_checks=self.local_exact_checks,
                 )
                 if candidate is None or candidate.fitness_score <= current.fitness_score:
                     break
@@ -348,43 +411,52 @@ class GeneticSolver:
         child_proxy = self._screen_score(order)
 
         if child_proxy < parent_proxy and random.random() > 0.12:
+            self.crossover_stats["parent_fallbacks"] += 1
             return primary_parent.shallow_copy()
 
         child = Solution.from_order(order, self.instance)
+        self.crossover_stats["children_built"] += 1
         if (
             child.fitness_score < primary_parent.fitness_score
             and random.random() > self.mutation_accept_worse_prob
         ):
+            self.crossover_stats["parent_fallbacks"] += 1
             return primary_parent.shallow_copy()
         return child
 
     def _candidate_order(self, solution):
-        labels, weights = zip(*self.ORDER_OPERATOR_WEIGHTS)
+        labels, weights = zip(*self.operator_weights)
         label = random.choices(labels, weights=weights, k=1)[0]
+        self.operator_stats[label]["attempts"] += 1
 
         if label == "swap_signed":
-            return self._order_swap_signed(solution)
-        if label == "swap_signed_with_unsigned":
-            return self._order_swap_signed_with_unsigned(solution)
-        if label == "move_signed":
-            return self._order_move_signed(solution)
-        if label == "swap_neighbor_libraries":
-            return self._order_swap_neighbor_libraries(solution)
-        if label == "insert_library":
-            return self._order_insert_library(solution)
-        if label == "critical_path_insert":
-            return self._order_critical_path_insert(solution)
-        if label == "remove_library":
-            return self._order_remove_library(solution)
-        if label == "reverse_segment":
-            return self._order_reverse_segment(solution)
-        if label == "block_reinsert":
-            return self._order_block_reinsert(solution)
-        if label == "diversity_swap":
-            return self._order_diversity_swap(solution)
-        if label == "sampled_best_exchange":
-            return self._order_sampled_best_exchange(solution)
-        return None
+            order = self._order_swap_signed(solution)
+        elif label == "swap_signed_with_unsigned":
+            order = self._order_swap_signed_with_unsigned(solution)
+        elif label == "move_signed":
+            order = self._order_move_signed(solution)
+        elif label == "swap_neighbor_libraries":
+            order = self._order_swap_neighbor_libraries(solution)
+        elif label == "insert_library":
+            order = self._order_insert_library(solution)
+        elif label == "critical_path_insert":
+            order = self._order_critical_path_insert(solution)
+        elif label == "remove_library":
+            order = self._order_remove_library(solution)
+        elif label == "reverse_segment":
+            order = self._order_reverse_segment(solution)
+        elif label == "block_reinsert":
+            order = self._order_block_reinsert(solution)
+        elif label == "diversity_swap":
+            order = self._order_diversity_swap(solution)
+        elif label == "sampled_best_exchange":
+            order = self._order_sampled_best_exchange(solution)
+        else:
+            order = None
+
+        if order is not None:
+            self.operator_stats[label]["produced"] += 1
+        return label, order
 
     def _order_swap_signed(self, solution):
         signed_count = len(solution.signed_libraries)
@@ -642,6 +714,82 @@ class GeneticSolver:
     @staticmethod
     def _frontier_size(signed_count):
         return min(signed_count, max(12, 2 * int(max(1, signed_count) ** 0.5)))
+
+    def _record_generation(self, generation, elapsed, population, mode, improved):
+        scores = [individual.fitness_score for individual in population]
+        self.convergence.append(
+            {
+                "generation": generation,
+                "elapsed_sec": round(elapsed, 6),
+                "best_fitness": int(scores[0]),
+                "avg_fitness": round(sum(scores) / len(scores), 3),
+                "worst_fitness": int(scores[-1]),
+                "mode": mode,
+                "improved": int(bool(improved)),
+                "immigrant_frac": round(self.immigrant_frac, 6),
+            }
+        )
+
+    def get_run_metrics(self):
+        return {
+            "best_fitness": int(self.best_fitness),
+            "generations_completed": self.generations_completed,
+            "stop_reason": self.stop_reason,
+            "elapsed_sec": round(self.elapsed_sec, 6),
+            "parameters": {
+                "population_size": self.population_size,
+                "generations": self.generations,
+                "mutation_prob": self.mutation_prob,
+                "crossover_rate": self.crossover_rate,
+                "immigrant_frac": self.immigrant_frac,
+                "steady_state_ratio": self.steady_state_ratio,
+                "mutation_steps": self.mutation_steps,
+                "mutation_accept_worse_prob": self.mutation_accept_worse_prob,
+                "steady_state_offspring_factor": self.steady_state_offspring_factor,
+                "local_refine_steps": self.local_refine_steps,
+                "elite_refine_interval": self.elite_refine_interval,
+                "elite_refine_count": self.elite_refine_count,
+                "initial_mutation_ratio": self.initial_mutation_ratio,
+                "mutation_screen_attempts": self.mutation_screen_attempts,
+                "mutation_exact_checks": self.mutation_exact_checks,
+                "local_screen_attempts": self.local_screen_attempts,
+                "local_exact_checks": self.local_exact_checks,
+                "operator_weights": dict(self.operator_weights),
+                "selection_weights": self.selection_weights,
+            },
+            "operator_stats": self.operator_stats,
+            "crossover_stats": self.crossover_stats,
+            "convergence_rows": len(self.convergence),
+        }
+
+    def _new_operator_stats(self):
+        return {
+            label: {
+                "attempts": 0,
+                "produced": 0,
+                "screened": 0,
+                "exact": 0,
+                "improved": 0,
+                "accepted": 0,
+                "best_updates": 0,
+            }
+            for label, _weight in self.ORDER_OPERATOR_WEIGHTS
+        }
+
+    def _build_operator_weights(self, operator_weights):
+        provided = operator_weights or {}
+        weights = []
+        for label, default_weight in self.ORDER_OPERATOR_WEIGHTS:
+            weight = float(provided.get(label, default_weight))
+            if weight > 0:
+                weights.append((label, weight))
+        if weights:
+            return weights
+        return list(self.ORDER_OPERATOR_WEIGHTS)
+
+    @staticmethod
+    def _clamp_probability(value):
+        return min(1.0, max(0.0, float(value)))
 
     def _prepare_seed_solutions(self, seed_solutions):
         seeds = []

@@ -22,7 +22,7 @@ class Solution:
         self.scanned_books = scanned_books or set()
         self.fitness_score = fitness_score
 
-    def export(self, file_path):
+    def export(self, file_path, verbose=True):
         directory = os.path.dirname(file_path)
         if directory:
             os.makedirs(directory, exist_ok=True)
@@ -34,7 +34,8 @@ class Solution:
                 ofp.write(f"{library} {len(books)}\n")
                 ofp.write(" ".join(map(str, books)) + "\n")
 
-        print(f"Processing complete! Output written to: {file_path}")
+        if verbose:
+            print(f"Processing complete! Output written to: {file_path}")
 
     def describe(self, file_path="./output/output.txt"):
         with open(file_path, "w+") as lofp:
