@@ -24,6 +24,7 @@ class SelectionStrategies:
     @staticmethod
     def tournament_selection(population, k=10):
         """Select one individual using tournament selection."""
+        k = min(k, len(population))
         tournament = random.sample(population, k)
         return max(tournament, key=lambda ind: ind.fitness_score)
 
