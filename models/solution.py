@@ -393,19 +393,27 @@ class Solution:
 
         self.fitness_score = updated_fitness
 
-    def shallow_copy(self):
+    def shallow_copy(self, copy_scan_data=True):
         signed_libraries = self.signed_libraries.copy()
         unsigned_libraries = self.unsigned_libraries.copy()
-        scanned_books_per_library = {
-            lib_id: books.copy()
-            for lib_id, books in self.scanned_books_per_library.items()
-        }
-        scanned_books = self.scanned_books.copy()
+        if copy_scan_data:
+            scanned_books_per_library = {
+                lib_id: books.copy()
+                for lib_id, books in self.scanned_books_per_library.items()
+            }
+            scanned_books = self.scanned_books.copy()
+        else:
+            scanned_books_per_library = self.scanned_books_per_library
+            scanned_books = self.scanned_books
         fitness_score = self.fitness_score
 
-        copy = Solution(signed_libraries, unsigned_libraries, scanned_books_per_library, scanned_books)
-        copy.fitness_score = fitness_score
-        return copy
+        return Solution(
+            signed_libraries,
+            unsigned_libraries,
+            scanned_books_per_library,
+            scanned_books,
+            fitness_score,
+        )
 
     def clone(self):
         return self.shallow_copy()

@@ -193,7 +193,7 @@ Core tunable groups:
 | Elite refinement | `local_refine_steps`, `local_screen_attempts`, `local_exact_checks` |
 | Steady-state search | `steady_state_ratio`, `steady_state_offspring_factor` |
 | Acceptance | `mutation_accept_worse_prob` |
-| Selection | `selection_tournament_weight`, `selection_roulette_weight`, `selection_rank_weight` |
+| Selection | `selection_tournament_weight`, `selection_roulette_weight`, `selection_rank_weight`, `selection_tournament_size` |
 | Operators | all `op_*` mutation weights |
 
 The complete iRace tuning surface is listed in `experiments/irace/parameters.txt`.

@@ -33,6 +33,7 @@ def build_arg_parser():
     parser.add_argument("--selection-tournament-weight", type=float, default=3.0)
     parser.add_argument("--selection-roulette-weight", type=float, default=2.0)
     parser.add_argument("--selection-rank-weight", type=float, default=1.0)
+    parser.add_argument("--selection-tournament-size", type=int, default=10)
     for label in OPERATOR_LABELS:
         parser.add_argument(
             f"--op-{label.replace('_', '-')}",
@@ -143,6 +144,7 @@ def main():
                 local_exact_checks=args.local_exact_checks,
                 operator_weights=operator_weights or None,
                 selection_weights=selection_weights,
+                selection_tournament_size=args.selection_tournament_size,
                 random_seed=seed,
                 verbose=False,
             )

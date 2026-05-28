@@ -33,6 +33,7 @@ SELECTION_WEIGHT_KEYS = [
     "selection_roulette_weight",
     "selection_rank_weight",
 ]
+SELECTION_PARAMETER_KEYS = SELECTION_WEIGHT_KEYS + ["selection_tournament_size"]
 RUN_PARAMETER_KEYS = [
     "population_size",
     "generations",
@@ -56,7 +57,7 @@ RUN_PARAMETER_KEYS = [
     "mutation_exact_checks",
     "local_screen_attempts",
     "local_exact_checks",
-] + SELECTION_WEIGHT_KEYS + OPERATOR_WEIGHT_KEYS
+] + SELECTION_PARAMETER_KEYS + OPERATOR_WEIGHT_KEYS
 
 
 def set_random_seed(seed):
@@ -299,6 +300,7 @@ def solve_instance(
     local_exact_checks=4,
     operator_weights=None,
     selection_weights=None,
+    selection_tournament_size=10,
     seed_solution_path=None,
     seed_only=False,
     random_seed=DEFAULT_RANDOM_SEED,
@@ -365,6 +367,7 @@ def solve_instance(
         local_exact_checks=local_exact_checks,
         operator_weights=operator_weights,
         selection_weights=selection_weights,
+        selection_tournament_size=selection_tournament_size,
         seed_solutions=initial_solutions,
         verbose=verbose,
     )
@@ -428,6 +431,7 @@ def run_instances(
     local_exact_checks=4,
     operator_weights=None,
     selection_weights=None,
+    selection_tournament_size=10,
     random_seed=DEFAULT_RANDOM_SEED,
     log_dir=None,
     verbose=True,
@@ -477,6 +481,7 @@ def run_instances(
                 local_exact_checks=local_exact_checks,
                 operator_weights=operator_weights,
                 selection_weights=selection_weights,
+                selection_tournament_size=selection_tournament_size,
                 random_seed=random_seed,
                 convergence_csv=convergence_csv,
                 metrics_json=metrics_json,
@@ -581,6 +586,7 @@ def build_arg_parser():
     parser.add_argument("--selection-tournament-weight", type=float, default=None)
     parser.add_argument("--selection-roulette-weight", type=float, default=None)
     parser.add_argument("--selection-rank-weight", type=float, default=None)
+    parser.add_argument("--selection-tournament-size", type=int, default=None)
     default_operator_weights = dict(GeneticSolver.ORDER_OPERATOR_WEIGHTS)
     for label in OPERATOR_LABELS:
         parser.add_argument(
@@ -675,6 +681,7 @@ def main():
             local_exact_checks=run_params["local_exact_checks"],
             operator_weights=operator_weights,
             selection_weights=selection_weights,
+            selection_tournament_size=run_params["selection_tournament_size"],
             seed_solution_path=args.seed_solution,
             seed_only=args.seed_only,
             random_seed=args.seed,
@@ -717,6 +724,7 @@ def main():
         local_exact_checks=run_params["local_exact_checks"],
         operator_weights=operator_weights,
         selection_weights=selection_weights,
+        selection_tournament_size=run_params["selection_tournament_size"],
         random_seed=args.seed,
         log_dir=args.log_dir,
         verbose=verbose,

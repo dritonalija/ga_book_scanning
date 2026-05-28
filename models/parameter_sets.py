@@ -34,6 +34,7 @@ DEFAULT_GA_PARAMS = {
     "selection_tournament_weight": 3.0,
     "selection_roulette_weight": 2.0,
     "selection_rank_weight": 1.0,
+    "selection_tournament_size": 10,
     "op_swap_signed_with_unsigned": 2.4,
     "op_sampled_best_exchange": 2.2,
     "op_diversity_swap": 1.8,
