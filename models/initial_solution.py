@@ -6,15 +6,16 @@ from models.solution import Solution
 
 
 class InitialSolution:
-    DEFAULT_ALPHAS = [0.5, 1.0, 1.5, 2.0]
+    DEFAULT_ALPHAS = [0.4, 0.5, 0.75, 1.0, 1.5, 2.0]
+    DEFAULT_GRASP_RCL = 0.1308
 
     @staticmethod
     def generate_initial_solution(
         data,
-        max_time=60.0,
+        max_time=120.0,
         alphas=None,
         beta=0.12,
-        grasp_rcl=0.05,
+        grasp_rcl=DEFAULT_GRASP_RCL,
         grasp_max_time=5.0,
         verbose=True,
     ):
@@ -31,13 +32,13 @@ class InitialSolution:
     @staticmethod
     def generate_initial_solutions(
         data,
-        max_time=60.0,
+        max_time=120.0,
         alphas=None,
         beta=0.12,
-        grasp_rcl=0.05,
+        grasp_rcl=DEFAULT_GRASP_RCL,
         grasp_max_time=5.0,
         verbose=True,
-        refine_count=8,
+        refine_count=3,
     ):
         start_time = time.time()
         alphas = alphas or InitialSolution.DEFAULT_ALPHAS
@@ -718,14 +719,13 @@ class InitialSolution:
                 (
                     f"Fill Greedy raw alpha={weighted_alpha}",
                     InitialSolution._build_order_fill_ratio_heap,
-                    {"alpha": weighted_alpha, "beta": max(1.0, beta * 100.0)},
+                    {"alpha": weighted_alpha, "rarity_weighted": False},
                 ),
                 (
                     f"Fill Greedy rare alpha={weighted_alpha}",
                     InitialSolution._build_order_fill_ratio_heap,
                     {
                         "alpha": weighted_alpha,
-                        "beta": max(1.0, beta * 100.0),
                         "rarity_weighted": True,
                     },
                 ),

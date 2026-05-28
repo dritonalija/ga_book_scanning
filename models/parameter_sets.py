@@ -3,13 +3,20 @@
 from copy import deepcopy
 
 
+ALPHA_POOLS = {
+    "default": [0.5, 1.0, 1.5, 2.0],
+    "explore": [0.4, 0.5, 0.75, 1.0, 1.5, 2.0],
+}
+
 DEFAULT_GA_PARAMS = {
     "population_size": 100,
     "generations": 500,
     "time_limit": 600.0,
     "mutation_steps": 5,
-    "init_max_time": 60.0,
+    "init_max_time": 120.0,
     "grasp_max_time": 5.0,
+    "grasp_rcl": 0.1308,
+    "alphas": ALPHA_POOLS["explore"],
     "mutation_prob": 0.39,
     "crossover_rate": 0.33,
     "immigrant_frac": 0.06,

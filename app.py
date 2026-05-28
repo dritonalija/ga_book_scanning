@@ -21,8 +21,13 @@ except ImportError:
     np = None
 
 
-OPERATOR_LABELS = [label for label, _weight in GeneticSolver.ORDER_OPERATOR_WEIGHTS]
+OPERATOR_LABELS = [
+    label
+    for label, _weight in GeneticSolver.ORDER_OPERATOR_WEIGHTS
+    if label not in GeneticSolver.STRUCTURED_OPERATOR_LABELS
+]
 OPERATOR_WEIGHT_KEYS = [f"op_{label}" for label in OPERATOR_LABELS]
+DEFAULT_RANDOM_SEED = 54
 SELECTION_WEIGHT_KEYS = [
     "selection_tournament_weight",
     "selection_roulette_weight",
@@ -35,6 +40,8 @@ RUN_PARAMETER_KEYS = [
     "mutation_steps",
     "init_max_time",
     "grasp_max_time",
+    "grasp_rcl",
+    "alphas",
     "mutation_prob",
     "crossover_rate",
     "immigrant_frac",
@@ -272,7 +279,9 @@ def solve_instance(
     generations=500,
     time_limit_sec=10 * 60,
     mutation_steps=5,
-    init_max_time=60.0,
+    init_max_time=120.0,
+    alphas=None,
+    grasp_rcl=0.1308,
     grasp_max_time=5.0,
     mutation_prob=0.39,
     crossover_rate=0.33,
@@ -292,7 +301,7 @@ def solve_instance(
     selection_weights=None,
     seed_solution_path=None,
     seed_only=False,
-    random_seed=None,
+    random_seed=DEFAULT_RANDOM_SEED,
     convergence_csv=None,
     metrics_json=None,
     verbose=True,
@@ -323,6 +332,8 @@ def solve_instance(
         initial_solutions = InitialSolution.generate_initial_solutions(
             instance,
             max_time=init_max_time,
+            alphas=alphas,
+            grasp_rcl=grasp_rcl,
             grasp_max_time=grasp_max_time,
             verbose=verbose,
         )
@@ -397,7 +408,9 @@ def run_instances(
     generations=500,
     time_limit_sec=5 * 60,
     mutation_steps=5,
-    init_max_time=60.0,
+    init_max_time=120.0,
+    alphas=None,
+    grasp_rcl=0.1308,
     grasp_max_time=5.0,
     mutation_prob=0.39,
     crossover_rate=0.33,
@@ -415,7 +428,7 @@ def run_instances(
     local_exact_checks=4,
     operator_weights=None,
     selection_weights=None,
-    random_seed=None,
+    random_seed=DEFAULT_RANDOM_SEED,
     log_dir=None,
     verbose=True,
     validate=False,
@@ -445,6 +458,8 @@ def run_instances(
                 time_limit_sec=time_limit_sec,
                 mutation_steps=mutation_steps,
                 init_max_time=init_max_time,
+                alphas=alphas,
+                grasp_rcl=grasp_rcl,
                 grasp_max_time=grasp_max_time,
                 mutation_prob=mutation_prob,
                 crossover_rate=crossover_rate,
@@ -527,6 +542,8 @@ def build_arg_parser():
         help="Number of mutation-neighborhood steps applied to selected offspring",
     )
     parser.add_argument("--init-max-time", type=float, default=None)
+    parser.add_argument("--alphas", type=float, nargs="+", default=None)
+    parser.add_argument("--grasp-rcl", type=float, default=None)
     parser.add_argument("--grasp-max-time", type=float, default=None)
     parser.add_argument(
         "--seed-solution",
@@ -564,15 +581,24 @@ def build_arg_parser():
     parser.add_argument("--selection-tournament-weight", type=float, default=None)
     parser.add_argument("--selection-roulette-weight", type=float, default=None)
     parser.add_argument("--selection-rank-weight", type=float, default=None)
-    for label, default_weight in GeneticSolver.ORDER_OPERATOR_WEIGHTS:
+    default_operator_weights = dict(GeneticSolver.ORDER_OPERATOR_WEIGHTS)
+    for label in OPERATOR_LABELS:
         parser.add_argument(
             f"--op-{label.replace('_', '-')}",
             dest=f"op_{label}",
             type=float,
             default=None,
-            help=f"Weight for {label} mutation operator (default: {default_weight})",
+            help=(
+                f"Weight for {label} mutation operator "
+                f"(default: {default_operator_weights[label]})"
+            ),
         )
-    parser.add_argument("--seed", type=int, help="Random seed for reproducible runs")
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=DEFAULT_RANDOM_SEED,
+        help="Random seed for reproducible runs",
+    )
     parser.add_argument(
         "--log-dir",
         help="Directory for per-instance convergence CSV and metrics JSON logs",
@@ -630,6 +656,8 @@ def main():
             time_limit_sec=run_params["time_limit"],
             mutation_steps=run_params["mutation_steps"],
             init_max_time=run_params["init_max_time"],
+            alphas=run_params["alphas"],
+            grasp_rcl=run_params["grasp_rcl"],
             grasp_max_time=run_params["grasp_max_time"],
             mutation_prob=run_params["mutation_prob"],
             crossover_rate=run_params["crossover_rate"],
@@ -670,6 +698,8 @@ def main():
         time_limit_sec=run_params["time_limit"],
         mutation_steps=run_params["mutation_steps"],
         init_max_time=run_params["init_max_time"],
+        alphas=run_params["alphas"],
+        grasp_rcl=run_params["grasp_rcl"],
         grasp_max_time=run_params["grasp_max_time"],
         mutation_prob=run_params["mutation_prob"],
         crossover_rate=run_params["crossover_rate"],

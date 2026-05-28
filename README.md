@@ -77,6 +77,8 @@ Mutation operators currently exposed for tuning:
 - `insert_library`
 - `swap_neighbor_libraries`
 
+The solver also includes the conditional uniform-instance operators `coverage_exchange` and `paired_choice_flip`. They are not part of the GA/iRace tuning space, are automatically disabled on non-uniform instances, and use the same ILS implementation and instance-adjusted weighting in local refinement. Bulk offspring mutation skips them so regular generation progress is not blocked.
+
 ## Evaluation And Acceleration
 
 Evaluation is implemented around fixed library orders:
@@ -185,7 +187,7 @@ Core tunable groups:
 | Group | Parameters |
 |---|---|
 | Run control | `population_size`, `generations`, `time_limit`, `seed` |
-| Initial construction | `init_max_time`, `grasp_max_time` |
+| Initial construction | `init_max_time`, `alphas`, `grasp_rcl`, `grasp_max_time` |
 | GA rates | `mutation_prob`, `crossover_rate`, `immigrant_frac` |
 | Mutation depth | `mutation_steps`, `mutation_screen_attempts`, `mutation_exact_checks` |
 | Elite refinement | `local_refine_steps`, `local_screen_attempts`, `local_exact_checks` |
@@ -198,7 +200,7 @@ The complete iRace tuning surface is listed in `experiments/irace/parameters.txt
 
 ## Logging And Reproducibility
 
-Use `--seed` for deterministic random choices inside a run.
+The default seed is `54`, matching the ILS experiments. Use `--seed` to choose a different deterministic random stream.
 
 Write logs for a single instance:
 
