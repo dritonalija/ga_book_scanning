@@ -60,6 +60,57 @@ RUN_PARAMETER_KEYS = [
 ] + SELECTION_PARAMETER_KEYS + OPERATOR_WEIGHT_KEYS
 
 
+def compute_gap_to_bound(score, upper_bound):
+    return ((upper_bound - score) / upper_bound * 100) if upper_bound > 0 else 0.0
+
+
+def compute_improvement(initial, final):
+    return ((final - initial) / initial * 100) if initial > 0 else 0.0
+
+
+def write_summary_header(csv_writer):
+    csv_writer.writerow([
+        "instance",
+        "initial_score",
+        "final_score",
+        "upper_bound",
+        "gap_to_bound_pct",
+        "elapsed_s",
+        "running_elapsed_s",
+        "improvement_pct",
+        "running_total_initial",
+        "running_total_final",
+        "running_total_upper_bound",
+        "running_total_gap_to_bound_pct",
+        "running_total_improvement_pct",
+    ])
+
+
+def append_summary_row(csv_writer, file_name, elapsed_s, running_elapsed_s,
+                       initial, final, upper_bound,
+                       total_initial, total_final, total_upper_bound):
+    csv_writer.writerow([
+        file_name,
+        initial,
+        final,
+        upper_bound,
+        f"{compute_gap_to_bound(final, upper_bound):.6f}",
+        f"{elapsed_s:.6f}",
+        f"{running_elapsed_s:.6f}",
+        f"{compute_improvement(initial, final):.6f}",
+        total_initial,
+        total_final,
+        total_upper_bound,
+        f"{compute_gap_to_bound(total_final, total_upper_bound):.6f}",
+        f"{compute_improvement(total_initial, total_final):.6f}",
+    ])
+
+
+def default_summary_csv_path(input_dir, output_dir):
+    input_name = os.path.basename(os.path.normpath(input_dir)) or "batch"
+    return os.path.join(output_dir, f"batch_summary_{input_name}.csv")
+
+
 def set_random_seed(seed):
     if seed is None:
         return
@@ -375,6 +426,8 @@ def solve_instance(
     ga_start = time.time()
     solution = genetic_solver.solve()
     ga_elapsed = time.time() - ga_start
+    solution.initial_score = initial_solutions[0].fitness_score
+    solution.upper_bound = instance.calculate_upper_bound()
 
     export_start = time.time()
     solution.export(output_path, verbose=verbose)
@@ -434,6 +487,7 @@ def run_instances(
     selection_tournament_size=10,
     random_seed=DEFAULT_RANDOM_SEED,
     log_dir=None,
+    summary_csv=None,
     verbose=True,
     validate=False,
 ):
@@ -441,55 +495,89 @@ def run_instances(
         print(output_dir)
     results = []
     os.makedirs(output_dir, exist_ok=True)
+    summary_csv = summary_csv or default_summary_csv_path(input_dir, output_dir)
+    os.makedirs(os.path.dirname(summary_csv) or ".", exist_ok=True)
+    total_initial = 0
+    total_final = 0
+    total_upper_bound = 0
+    running_elapsed = 0.0
 
-    for root, _dirs, files in os.walk(input_dir):
-        for file in sorted(files):
-            if not file.endswith(".txt"):
-                continue
-            input_path = os.path.join(root, file)
-            relative_path = os.path.relpath(input_path, input_dir)
-            output_path = os.path.join(output_dir, relative_path)
-            convergence_csv, metrics_json = log_paths_for_instance(
-                log_dir,
-                input_path,
-                input_root=input_dir,
-            )
-            solution = solve_instance(
-                input_path,
-                output_path,
-                population_size=population_size,
-                generations=generations,
-                time_limit_sec=time_limit_sec,
-                mutation_steps=mutation_steps,
-                init_max_time=init_max_time,
-                alphas=alphas,
-                grasp_rcl=grasp_rcl,
-                grasp_max_time=grasp_max_time,
-                mutation_prob=mutation_prob,
-                crossover_rate=crossover_rate,
-                immigrant_frac=immigrant_frac,
-                local_refine_steps=local_refine_steps,
-                elite_refine_interval=elite_refine_interval,
-                elite_refine_count=elite_refine_count,
-                steady_state_ratio=steady_state_ratio,
-                mutation_accept_worse_prob=mutation_accept_worse_prob,
-                steady_state_offspring_factor=steady_state_offspring_factor,
-                initial_mutation_ratio=initial_mutation_ratio,
-                mutation_screen_attempts=mutation_screen_attempts,
-                mutation_exact_checks=mutation_exact_checks,
-                local_screen_attempts=local_screen_attempts,
-                local_exact_checks=local_exact_checks,
-                operator_weights=operator_weights,
-                selection_weights=selection_weights,
-                selection_tournament_size=selection_tournament_size,
-                random_seed=random_seed,
-                convergence_csv=convergence_csv,
-                metrics_json=metrics_json,
-                verbose=verbose,
-            )
-            results.append((relative_path, solution.fitness_score))
-            if verbose:
-                print("----------------------")
+    with open(summary_csv, "w", newline="", encoding="utf-8") as summary_file:
+        summary_writer = csv.writer(summary_file)
+        write_summary_header(summary_writer)
+        summary_file.flush()
+
+        for root, _dirs, files in os.walk(input_dir):
+            for file in sorted(files):
+                if not file.endswith(".txt"):
+                    continue
+                input_path = os.path.join(root, file)
+                relative_path = os.path.relpath(input_path, input_dir)
+                output_path = os.path.join(output_dir, relative_path)
+                convergence_csv, metrics_json = log_paths_for_instance(
+                    log_dir,
+                    input_path,
+                    input_root=input_dir,
+                )
+                instance_started_at = time.time()
+                solution = solve_instance(
+                    input_path,
+                    output_path,
+                    population_size=population_size,
+                    generations=generations,
+                    time_limit_sec=time_limit_sec,
+                    mutation_steps=mutation_steps,
+                    init_max_time=init_max_time,
+                    alphas=alphas,
+                    grasp_rcl=grasp_rcl,
+                    grasp_max_time=grasp_max_time,
+                    mutation_prob=mutation_prob,
+                    crossover_rate=crossover_rate,
+                    immigrant_frac=immigrant_frac,
+                    local_refine_steps=local_refine_steps,
+                    elite_refine_interval=elite_refine_interval,
+                    elite_refine_count=elite_refine_count,
+                    steady_state_ratio=steady_state_ratio,
+                    mutation_accept_worse_prob=mutation_accept_worse_prob,
+                    steady_state_offspring_factor=steady_state_offspring_factor,
+                    initial_mutation_ratio=initial_mutation_ratio,
+                    mutation_screen_attempts=mutation_screen_attempts,
+                    mutation_exact_checks=mutation_exact_checks,
+                    local_screen_attempts=local_screen_attempts,
+                    local_exact_checks=local_exact_checks,
+                    operator_weights=operator_weights,
+                    selection_weights=selection_weights,
+                    selection_tournament_size=selection_tournament_size,
+                    random_seed=random_seed,
+                    convergence_csv=convergence_csv,
+                    metrics_json=metrics_json,
+                    verbose=verbose,
+                )
+                elapsed_s = time.time() - instance_started_at
+                initial_score = getattr(solution, "initial_score", solution.fitness_score)
+                final_score = solution.fitness_score
+                upper_bound = getattr(solution, "upper_bound", 0)
+                results.append((relative_path, final_score))
+                total_initial += initial_score
+                total_final += final_score
+                total_upper_bound += upper_bound
+                running_elapsed += elapsed_s
+                append_summary_row(
+                    summary_writer,
+                    relative_path,
+                    elapsed_s,
+                    running_elapsed,
+                    initial_score,
+                    final_score,
+                    upper_bound,
+                    total_initial,
+                    total_final,
+                    total_upper_bound,
+                )
+                summary_file.flush()
+                print(f"Updated summary CSV: {summary_csv}")
+                if verbose:
+                    print("----------------------")
 
     if validate:
         print("\nValidating all solutions...")
@@ -610,6 +698,14 @@ def build_arg_parser():
         help="Directory for per-instance convergence CSV and metrics JSON logs",
     )
     parser.add_argument(
+        "--summary-csv",
+        default=None,
+        help=(
+            "Path to batch summary CSV updated after each instance; "
+            "defaults to <output-dir>/batch_summary_<input-folder>.csv"
+        ),
+    )
+    parser.add_argument(
         "--convergence-csv",
         help="CSV path for single-run generation history",
     )
@@ -727,6 +823,7 @@ def main():
         selection_tournament_size=run_params["selection_tournament_size"],
         random_seed=args.seed,
         log_dir=args.log_dir,
+        summary_csv=args.summary_csv,
         verbose=verbose,
         validate=args.validate,
     )

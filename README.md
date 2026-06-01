@@ -128,6 +128,9 @@ Batch run over all dataset folders:
 python app.py --input-dir input --output-dir output
 ```
 
+During a batch run, a live summary CSV is updated after each instance. By default it is written as
+`<output-dir>/batch_summary_<input-folder>.csv`; use `--summary-csv` to choose a custom path.
+
 Batch run over one dataset group:
 
 ```bash
